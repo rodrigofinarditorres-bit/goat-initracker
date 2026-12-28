@@ -1,0 +1,12 @@
+{
+  "name": "goat-iniciativa",
+  "version": "1.0.0",
+  "description": "GOAT: ordem de turnos para D&D, no celular do mestre e dos jogadores",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

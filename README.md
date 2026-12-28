@@ -1,1 +1,45 @@
-# goat-initracker
+# GOAT iniciativa
+
+Ordem de turnos para D&D: o mestre abre a sala, os jogadores entram pelo celular com um código de 4 números.
+
+## Rodar
+
+Precisa só do Node 20 ou mais novo; não há dependências para instalar.
+
+    npm start     # http://localhost:3000
+    npm test
+
+Na mesma rede Wi-Fi, os celulares abrem `http://IP-DO-COMPUTADOR:3000`.
+
+## Publicar na internet (Render)
+
+1. Coloque esta pasta em um repositório no GitHub.
+2. No Render, escolha New > Blueprint e aponte para o repositório. O `render.yaml` já traz a configuração.
+3. Abra o endereço gerado no celular e use "Adicionar à tela de início".
+
+Rode uma única instância: as salas ficam na memória, com cópia em `data/salas.json`
+(mude com `DATA_FILE`). Em hospedagem gratuita o disco some quando o servidor reinicia ou
+adormece, e as salas abertas se perdem. Salas sem uso são apagadas após 24 horas.
+
+## Regras adotadas
+
+- Ordem: maior iniciativa; no empate, maior Destreza; depois jogadores antes de inimigos.
+- Cada monstro rola 1d20 + Destreza ao ser adicionado. O PV é a média do livro e pode ser editado.
+- PV e CA dos inimigos são enviados apenas ao aparelho do mestre.
+- O combate termina quando todos os inimigos chegam a 0 PV. O mestre pode desfazer a última mudança.
+- A cada novo combate os jogadores informam uma nova iniciativa.
+
+## Bestiário
+
+`public/monstros.json` guarda só nome, PV, CA, Destreza e ND. Campo `f` = origem:
+
+- `srd`: System Reference Document 5.1.
+- `mm`: PV e CA conferidos no Manual dos Monstros (páginas iniciais, A a D).
+- `conferir`: preenchido sem acesso à página do livro; o app avisa o mestre para conferir.
+
+This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") by Wizards of the
+Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is
+licensed under the Creative Commons Attribution 4.0 International License,
+https://creativecommons.org/licenses/by/4.0/legalcode. Nomes traduzidos para o português.
+
+Fontes Bevan e Alegreya Sans: SIL Open Font License 1.1.

@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: goat-iniciativa
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: npm start
+    healthCheckPath: /api/ping
