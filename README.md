@@ -53,8 +53,6 @@ de cada uma estão em `public/creditos.html`; mantenha essa página ao redistrib
 
 - Arte do GOAT (arquivos terminados em `-2`): geradas com inteligência artificial para este app.
 - Battle for Wesnoth: GPL v2+ ou CC BY-SA 4.0. Fundo, tamanho e, nos dragões, cor alterados; mesma licença.
-- Dungeon Crawl Stone Soup (`crawl/tiles`): CC0.
-- game-icons.net: CC BY 3.0.
 
 Inimigos criados pelo mestre usam uma ilustração de https://game-icons.net (CC BY 3.0), de Lorc, Delapouite, Skoll, sbed, Cathelineau,
 Carl Olsen, Faithtoken, Caro Asercion e DarkZaitzev, reunidas em `public/icones.svg`. O mestre pode colocar uma imagem
