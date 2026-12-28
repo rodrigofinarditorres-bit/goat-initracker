@@ -114,10 +114,12 @@ async function shrink(file) {
   }
   throw new Error('Essa imagem é grande demais.');
 }
+// Imagem do mestre, ou a do bestiário, ou o ícone quando o inimigo foi criado na hora.
 const art = x => (x.img
   ? `<img class="art" src="/api/salas/${session.code}/imagem?v=${x.img}&token=${encodeURIComponent(session.token)}" alt="${esc(x.name)}">`
+  : x.art ? `<img class="art" src="arte/${esc(x.art)}.webp" alt="${esc(x.name)}">`
   : `<svg class="art" role="img" aria-label="Ilustração de ${esc(x.name)}"><use href="icones.svg#${esc(x.icon)}"/></svg>`);
-const pictureField = x => `<div class="row pic"><label class="btn" for="pic">${x.img ? 'Trocar imagem' : 'Colocar imagem'}<input id="pic" type="file" accept="image/*"></label>${x.img ? '<button type="button" class="quiet" id="nopic">Tirar</button>' : ''}</div>`;
+const pictureField = x => `<div class="row pic"><label class="btn" for="pic">${x.img || x.art ? 'Trocar imagem' : 'Colocar imagem'}<input id="pic" type="file" accept="image/*"></label>${x.img ? `<button type="button" class="quiet" id="nopic">${x.art ? 'Usar a do app' : 'Tirar'}</button>` : ''}</div>`;
 function bindPicture(find) {
   const put = async blob => {
     const { type } = find(); sent.add(type);
@@ -168,7 +170,7 @@ function bindMenu() {
 function home() {
   mount('home', `<img src="logo.webp" alt="GOAT" width="722" height="800">
     <button class="main role" id="dm">DM?</button><button class="main role player" id="pl">PLAYER?</button>
-    <p class="credits">Regras: SRD 5.1 (CC BY 4.0). Ilustrações: game-icons.net (CC BY 3.0).</p>`, () => {
+    <p class="credits">Regras: SRD 5.1 (CC BY 4.0). <a href="creditos.html">Créditos das imagens</a></p>`, () => {
     app.className = 'home';
     $('#dm').onclick = e => run(e.currentTarget, async () => enter({ ...await post('/api/salas'), role: 'dm' }));
     $('#pl').onclick = () => joinForm();

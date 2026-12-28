@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRoom, join, act, identify, view, order, enemyNames } from '../game.js';
 
 const saves = { for: 1, des: 2, con: 3, int: 0, sab: -1, car: 4 };
@@ -178,4 +179,17 @@ test('jogador recebe a ilustração, mas não a ficha do inimigo', () => {
   const e = view(r, ana).order.find(x => x.kind === 'enemy');
   assert.ok(e.icon);
   for (const k of ['mid', 'type', 'hp', 'ca']) assert.ok(!(k in e));
+});
+
+test('todo monstro do bestiário tem imagem e os jogadores a recebem', () => {
+  const dir = new URL('../public/', import.meta.url);
+  const used = new Set();
+  for (const m of JSON.parse(readFileSync(new URL('monstros.json', dir), 'utf8'))) { assert.ok(existsSync(new URL(`arte/${m.im}.webp`, dir)), m.n); used.add(m.im); }
+  assert.equal(readdirSync(new URL('arte/', dir)).length, used.size);
+  const { r, dm, ana } = setup();
+  act(r, dm, { type: 'add', name: 'Troll', mid: 'Troll', hp: 84, ca: 15, des: 13, qty: 1 });
+  act(r, dm, { type: 'start' });
+  const see = view(r, ana).order;
+  assert.equal(see.find(x => x.name === 'Troll').art, 'troll');
+  assert.equal(see.find(x => x.name === 'Goblin').art, null);
 });

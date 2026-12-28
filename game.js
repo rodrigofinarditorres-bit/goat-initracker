@@ -225,7 +225,7 @@ export function view(room, who, online = new Set(), pictures = new Map()) {
   const showOrder = room.phase === 'combat' || room.phase === 'over';
   const v = { code: room.code, role: who.role, phase: room.phase, round: room.round, turn: room.turn, seq: room.seq, victory: room.victory };
   const enemy = e => ({ id: e.id, kind: 'enemy', name: names[e.id], init: e.init, dead: e.hp === 0,
-    icon: BESTIARY.get(e.mid)?.ic ?? 'beast-eye', img: pictures.get(e.type)?.v ?? null,
+    icon: BESTIARY.get(e.mid)?.ic ?? 'beast-eye', art: BESTIARY.get(e.mid)?.im ?? null, img: pictures.get(e.type)?.v ?? null,
     ...(isDm && { type: e.type, mid: e.mid ?? null, hp: e.hp, max: e.max, ca: e.ca, dex: e.dex }) });
   const player = p => ({ id: p.id, kind: 'player', name: p.name, init: p.init, online: online.has(p.id),
     ...(isDm && { dex: p.dex, saves: p.saves, alert: !!p.alert }) });

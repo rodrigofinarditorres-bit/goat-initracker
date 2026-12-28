@@ -158,7 +158,7 @@ async function file(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method)) throw new GameError('Método não permitido.', 405);
   const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
   const type = TYPES[path.extname(name)];
-  if (!type || !/^[\w.-]+$/.test(name)) throw new GameError('Não encontrado.', 404);
+  if (!type || !/^(arte\/)?[\w.-]+$/.test(name)) throw new GameError('Não encontrado.', 404);
   let data;
   try { data = await readFile(path.join(PUBLIC, name)); } catch { throw new GameError('Não encontrado.', 404); }
   res.writeHead(200, {

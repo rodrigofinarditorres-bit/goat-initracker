@@ -48,7 +48,14 @@ https://creativecommons.org/licenses/by/4.0/legalcode. Nomes traduzidos para o p
 
 ## Imagens
 
-Cada inimigo usa uma ilustração de https://game-icons.net (CC BY 3.0), de Lorc, Delapouite, Skoll, sbed, Cathelineau,
+Cada monstro do bestiário aponta (campo `im`) para uma imagem de `public/arte/`. Autoria, licença e link do original
+de cada uma estão em `public/creditos.html`; mantenha essa página ao redistribuir.
+
+- Battle for Wesnoth: GPL v2+ ou CC BY-SA 4.0. Fundo, tamanho e, nos dragões, cor alterados; mesma licença.
+- Dungeon Crawl Stone Soup (`crawl/tiles`): CC0.
+- game-icons.net: CC BY 3.0.
+
+Inimigos criados pelo mestre usam uma ilustração de https://game-icons.net (CC BY 3.0), de Lorc, Delapouite, Skoll, sbed, Cathelineau,
 Carl Olsen, Faithtoken, Caro Asercion e DarkZaitzev, reunidas em `public/icones.svg`. O mestre pode colocar uma imagem
 própria: ela fica no aparelho dele e na memória do servidor, visível só para quem está na sala. Não inclua artes
 de livros neste repositório.
