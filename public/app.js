@@ -1,3 +1,5 @@
+import { TIPOS, nomeTipo, perguntas, calcular } from './dano.js';
+
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
 const $ = (q, el = document) => el.querySelector(q);
@@ -14,7 +16,8 @@ const store = {
 
 let session = store.get('sala'); // { code, token, role }
 let state = null, source = null, screen = '', editing = false;
-let bestiary = [];
+let bestiary = [], sheets = null;
+const monster = mid => bestiary.find(m => m.en === mid);
 
 // ---------- rede ----------
 async function post(url, body = {}) {
@@ -42,9 +45,9 @@ async function run(btn, fn) {
 }
 
 function connect() {
-  source?.close();
+  source?.close(); sent.clear();
   const es = source = new EventSource(`/api/salas/${session.code}/eventos?token=${encodeURIComponent(session.token)}`);
-  es.onmessage = e => { $('#offline').hidden = true; state = JSON.parse(e.data); render(); };
+  es.onmessage = e => { $('#offline').hidden = true; state = JSON.parse(e.data); render(); syncPictures(); };
   es.addEventListener('removed', () => leave('O mestre removeu você da sala.'));
   es.onerror = async () => {
     if (es !== source) return;
@@ -75,6 +78,79 @@ document.addEventListener('click', keepAwake);
 // Evita que hospedagens gratuitas adormeçam com a sala aberta.
 setInterval(() => { if (session) fetch('/api/ping').catch(() => {}); }, 240e3);
 
+// ---------- imagens dos inimigos ----------
+// Ficam guardadas no aparelho do mestre e são reenviadas à sala sempre que o inimigo aparece.
+const sent = new Set();
+const album = {
+  open: () => new Promise((ok, no) => { const r = indexedDB.open('goat', 1); r.onupgradeneeded = () => r.result.createObjectStore('fotos'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }),
+  async run(mode, fn) { const db = await this.open(); try { return await new Promise((ok, no) => { const q = fn(db.transaction('fotos', mode).objectStore('fotos')); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); } finally { db.close(); } },
+  get(k) { return this.run('readonly', s => s.get(k)).catch(() => null); },
+  set(k, v) { return this.run('readwrite', s => (v ? s.put(v, k) : s.delete(k))).catch(() => null); },
+};
+async function sendPicture(type, blob) {
+  let r;
+  try { r = await fetch(`/api/salas/${session.code}/imagem?tipo=${encodeURIComponent(type)}`, { method: 'POST', headers: { 'x-token': session.token, 'content-type': 'image/jpeg' }, body: blob }); }
+  catch { throw new Error('Sem conexão com o servidor. Tente de novo.'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Não foi possível enviar a imagem.');
+}
+async function syncPictures() {
+  if (state?.role !== 'dm') return;
+  for (const e of [...state.enemies]) {
+    if (e.img || sent.has(e.type)) continue;
+    sent.add(e.type);
+    const buf = await album.get(e.type);
+    if (buf && session) await sendPicture(e.type, new Blob([buf], { type: 'image/jpeg' })).catch(() => {});
+  }
+}
+async function shrink(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file); } catch { throw new Error('Não consegui abrir essa imagem. Use JPG ou PNG.'); }
+  for (const [side, q] of [[1000, .85], [800, .75], [600, .65]]) {
+    const k = Math.min(1, side / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
+    if (blob && blob.size < 380e3) return blob;
+  }
+  throw new Error('Essa imagem é grande demais.');
+}
+const art = x => (x.img
+  ? `<img class="art" src="/api/salas/${session.code}/imagem?v=${x.img}&token=${encodeURIComponent(session.token)}" alt="${esc(x.name)}">`
+  : `<svg class="art" role="img" aria-label="Ilustração de ${esc(x.name)}"><use href="icones.svg#${esc(x.icon)}"/></svg>`);
+const pictureField = x => `<div class="row pic"><label class="btn" for="pic">${x.img ? 'Trocar imagem' : 'Colocar imagem'}<input id="pic" type="file" accept="image/*"></label>${x.img ? '<button type="button" class="quiet" id="nopic">Tirar</button>' : ''}</div>`;
+function bindPicture(find) {
+  const put = async blob => {
+    const { type } = find(); sent.add(type);
+    await sendPicture(type, blob ?? new Blob([])); await album.set(type, blob ? await blob.arrayBuffer() : null);
+  };
+  $('#pic').onchange = ev => { const f = ev.target.files[0]; ev.target.value = ''; if (f) run(null, async () => { await put(await shrink(f)); toast('Imagem salva. Os jogadores já podem ver.'); }); };
+  if ($('#nopic')) $('#nopic').onclick = ev => run(ev.currentTarget, () => put(null));
+}
+
+// ---------- fichas ----------
+const COND_TEXT = { nm: 'de armas não mágicas', 'nm-ag': 'de armas não mágicas que não sejam de prata', 'nm-ad': 'de armas não mágicas que não sejam de adamante', magia: 'vindo de magias', bom: 'de armas mágicas de criaturas bondosas' };
+function damageList(rules) {
+  const g = {};
+  for (const r of rules || []) { const [t, c = ''] = r.split(':'); (g[c] ||= []).push(TIPOS.find(x => x[0] === t)[1].toLowerCase()); }
+  return Object.entries(g).map(([c, l]) => (c === 'magia' ? 'qualquer dano ' : l.join(', ') + (c ? ' ' : '')) + (COND_TEXT[c] ?? '')).join('; ');
+}
+function sheetHtml(mid) {
+  const m = monster(mid), f = sheets?.[mid];
+  if (!m) return '<p class="dim">Inimigo criado por você, sem ficha.</p>';
+  if (!f) return '<p class="dim">Carregando a ficha…</p>';
+  const facts = [['Deslocamento', f.d], ['Testes de resistência', f.t?.join(', ')], ['Perícias', f.p?.join(', ')], ['Resistente a', damageList(m.r)], ['Imune a', damageList(m.i)], ['Vulnerável a', damageList(m.v)], ['Não pode ficar', f.c], ['Sentidos', f.s?.join(', ')]].filter(x => x[1]);
+  return `${m.f === 'conferir' ? '<p class="warn">Ficha preenchida de memória. Confira no Manual dos Monstros.</p>' : ''}
+    ${f.a ? `<ul class="attrs">${f.a.map((v, i) => `<li><small>${['FOR', 'DES', 'CON', 'INT', 'SAB', 'CAR'][i]}</small><b>${v}</b><small>${sign(Math.floor((v - 10) / 2))}</small></li>`).join('')}</ul>` : ''}
+    <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+    ${[['h', 'Habilidades'], ['x', 'Ações'], ['re', 'Reações'], ['l', 'Ações lendárias']].filter(([k]) => f[k]).map(([k, t]) => `<h3>${t}</h3>${f[k].map(([n, d]) => `<p><b>${esc(n)}.</b> ${esc(d)}</p>`).join('')}`).join('')}`;
+}
+async function loadSheets() {
+  if (sheets) return;
+  try { sheets = await (await fetch('fichas.json')).json(); } catch { return toast('As fichas não carregaram. Tente de novo.'); }
+  const box = $('#ficha'); if (box) box.innerHTML = sheetHtml(box.dataset.mid);
+}
+const sheetBox = mid => `<section class="ficha" id="ficha" data-mid="${esc(mid ?? '')}">${sheetHtml(mid)}</section>`;
+
 // ---------- telas ----------
 // Monta o esqueleto só quando a tela muda; assim uma atualização ao vivo não apaga o que está sendo digitado.
 function mount(name, html, bind) {
@@ -91,7 +167,8 @@ function bindMenu() {
 
 function home() {
   mount('home', `<img src="logo.webp" alt="GOAT" width="722" height="800">
-    <button class="main role" id="dm">DM?</button><button class="main role player" id="pl">PLAYER?</button>`, () => {
+    <button class="main role" id="dm">DM?</button><button class="main role player" id="pl">PLAYER?</button>
+    <p class="credits">Regras: SRD 5.1 (CC BY 4.0). Ilustrações: game-icons.net (CC BY 3.0).</p>`, () => {
     app.className = 'home';
     $('#dm').onclick = e => run(e.currentTarget, async () => enter({ ...await post('/api/salas'), role: 'dm' }));
     $('#pl').onclick = () => joinForm();
@@ -228,7 +305,7 @@ function combat() {
     <section class="turn" aria-live="polite"><p id="whose"></p><strong id="now"></strong></section><ol class="list" id="order"></ol>
     <div class="foot"><button class="main" id="next">Next</button></div>`, () => {
     $('#next').onclick = e => run(e.currentTarget, () => send('next', { seq: state.seq }));
-    if (!dm) return bindMenu();
+    if (!dm) { $('#order').onclick = e => { const b = e.target.closest('[data-enemy]'); if (b) lookSheet(b.dataset.enemy); }; return bindMenu(); }
     $('#undo').onclick = e => run(e.currentTarget, () => send('undo'));
     $('#end').onclick = () => confirmSheet('Encerrar o combate?', 'Use quando os inimigos fugirem ou se renderem.', 'Encerrar', () => run(null, () => send('end')));
     $('#order').onclick = e => { const b = e.target.closest('[data-enemy]'); b ? hpSheet(b.dataset.enemy) : openPlayer(e); };
@@ -244,6 +321,7 @@ function combat() {
   $('#order').innerHTML = state.order.map(x => {
     const cls = `card ${x.kind}${x.id === state.turn ? ' now' : ''}${x.dead ? ' dead' : ''}`;
     const cur = x.id === state.turn ? ' aria-current="true"' : '';
+    if (!dm && x.kind === 'enemy') return `<li${cur}><button class="${cls}" data-enemy="${x.id}">${hex(x.init)}<b>${esc(x.name)}</b>${x.dead ? '<small>Morto</small>' : `<span class="thumb">${art(x)}</span>`}</button></li>`;
     if (!dm) return `<li class="${cls}"${cur}>${hex(x.init)}<b>${esc(x.name)}</b><small>${x.dead ? 'Morto' : x.id === state.me.id ? 'Você' : ''}</small></li>`;
     if (x.kind === 'player') return `<li${cur}><button class="${cls}" data-player="${x.id}">${hex(x.init)}<b>${esc(x.name)}</b><small>${x.online ? 'Resistências' : 'Fora do ar'}</small></button></li>`;
     return `<li${cur}><button class="${cls}" data-enemy="${x.id}">${hex(x.init)}<span><b>${esc(x.name)}</b><small>CA ${x.ca}</small></span>
@@ -277,22 +355,58 @@ function confirmSheet(title, body, ok, fn) {
   });
 }
 
+// Jogador: só a imagem e o nome.
+function lookSheet(id) {
+  const find = () => state.order.find(x => x.id === id);
+  let shown;
+  const draw = () => { const e = find(); if (!e) return sheet.close(); const k = e.img + e.dead; if (k === shown) return; shown = k; $('#look').innerHTML = `${art(e)}${e.dead ? '<p class="dim">Morto</p>' : ''}`; };
+  openSheet(`<div><header class="top"><h2>${esc(find().name)}</h2><button class="quiet" id="x">Fechar</button></header><div class="look" id="look"></div></div>`,
+    () => { draw(); $('#x').onclick = () => sheet.close(); }, draw);
+}
+
 function hpSheet(id) {
   const find = () => state.order.find(x => x.id === id);
-  const draw = () => { const e = find(); if (!e) return sheet.close(); $('#hp-now').innerHTML = `${e.hp}<small> / ${e.max} PV</small>`; };
-  const e = find();
+  const e = find(), m = monster(e.mid);
+  const origin = {}; let type = null, shownImg;
+  const amount = () => Number($('#amt').value) || 0;
+  const mark = t => ({ imune: 'imune', resistente: 'metade', 'vulnerável': 'dobro', 'resistente e vulnerável': 'normal' })[calcular(m, 10, t, origin).motivo] ?? '';
+  const draw = () => {
+    const x = find(); if (!x) return sheet.close();
+    $('#hp-now').innerHTML = `${x.hp}<small> / ${x.max} PV</small>`;
+    if (shownImg !== x.img) { shownImg = x.img; $('#art').innerHTML = art(x); $('#pics').innerHTML = pictureField(x); bindPicture(find); }
+  };
+  const count = () => {
+    for (const b of sheet.querySelectorAll('[data-type]')) { b.setAttribute('aria-pressed', b.dataset.type === type); $('small', b).textContent = mark(b.dataset.type); }
+    const r = calcular(m, amount(), type, origin, $('#mode').value);
+    const why = { imune: `imune a ${nomeTipo(type)}`, resistente: `resistente a ${nomeTipo(type)}`, 'vulnerável': `vulnerável a ${nomeTipo(type)}` }[r.motivo] ?? r.motivo;
+    $('#calc').textContent = !amount() ? '' : why ? `${amount()} de dano, ${why}: perde ${r.total} PV` : type || $('#mode').value !== 'auto' ? `Perde ${r.total} PV` : `Sem tipo de dano: perde ${r.total} PV`;
+    return r;
+  };
+  const ask = () => { $('#ask').innerHTML = type ? perguntas(m, type).map(([k, t]) => `<label><input type="checkbox" data-origin="${k}"${origin[k] ? ' checked' : ''}>${t}</label>`).join('') : ''; };
   openSheet(`<form id="hp"><header class="top"><h2>${esc(e.name)}</h2><button type="button" class="quiet" id="x">Fechar</button></header>
-    <p class="big" id="hp-now"></p><input class="amount" id="amt" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="0" aria-label="Quantidade de pontos de vida">
+    <div class="who"><div id="art"></div><div><p class="big" id="hp-now"></p><p class="center-t">CA ${e.ca}</p><div id="pics"></div></div></div>
+    <input class="amount" id="amt" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="0" aria-label="Quantidade de pontos de vida">
     <div class="four">${[1, 5, 10, 20].map(n => `<button type="button" data-n="${n}">+${n}</button>`).join('')}</div>
-    <div class="two"><button class="main dmg" value="-1">Reduzir</button><button class="main heal" value="1">Somar</button></div></form>`, () => {
-    draw(); $('#x').onclick = () => sheet.close();
-    $('.four', sheet).onclick = ev => { const n = ev.target.dataset.n; if (n) $('#amt').value = Math.min(9999, (Number($('#amt').value) || 0) + Number(n)); };
+    <h3>Tipo de dano</h3>
+    <div class="types">${TIPOS.map(([k, n]) => `<button type="button" data-type="${k}" aria-pressed="false">${n}<small></small></button>`).join('')}</div>
+    <label for="mode">Cálculo<select id="mode"><option value="auto">Pelas resistências do monstro</option><option value="normal">Dano inteiro</option><option value="metade">Metade</option><option value="zero">Nenhum dano</option><option value="dobro">Dobro</option></select></label>
+    <div class="acts"><div class="ask" id="ask"></div><p id="calc" role="status"></p><div class="two"><button class="main dmg" value="-1">Reduzir</button><button class="main heal" value="1">Somar</button></div></div>
+    ${sheetBox(e.mid)}</form>`, () => {
+    draw(); count(); loadSheets(); $('#x').onclick = () => sheet.close();
+    $('.four', sheet).onclick = ev => { const n = ev.target.dataset.n; if (n) { $('#amt').value = Math.min(9999, amount() + Number(n)); count(); } };
+    $('.types', sheet).onclick = ev => { const b = ev.target.closest('[data-type]'); if (b) { type = type === b.dataset.type ? null : b.dataset.type; ask(); count(); } };
+    $('#ask').onchange = ev => { origin[ev.target.dataset.origin] = ev.target.checked; count(); };
+    $('#amt').oninput = count; $('#mode').onchange = count;
     $('#hp').onsubmit = ev => {
       ev.preventDefault();
       const n = Number($('#amt').value);
       if (!Number.isInteger(n) || n < 1) return toast('Digite quantos pontos de vida.');
-      const dir = Number(ev.submitter?.value || -1);
-      run(ev.submitter, async () => { await send('hp', { id, delta: dir * n }); sheet.close(); });
+      const heal = ev.submitter?.value === '1', { total, motivo } = count(), name = find().name;
+      run(ev.submitter, async () => {
+        await send('hp', heal ? { id, delta: n } : { id, delta: -n, tipo: type, origem: origin, modo: $('#mode').value });
+        sheet.close();
+        if (!heal && motivo) toast(total ? `${name}: ${motivo}, perdeu ${total} PV.` : `${name}: ${motivo}, não perdeu PV.`);
+      });
     };
   }, draw);
 }
@@ -324,7 +438,7 @@ function enemySheet(m) {
     $('#x').onclick = () => sheet.close(); $('#less').onclick = () => step(-1); $('#more').onclick = () => step(1);
     $('#ef').onsubmit = e => {
       e.preventDefault();
-      const b = { name: m.f === 'novo' ? $('#en').value.trim() : m.n, hp: Number($('#ehp').value), ca: Number($('#eca').value), des: Number($('#edes').value), qty };
+      const b = { name: m.f === 'novo' ? $('#en').value.trim() : m.n, mid: m.en ?? null, hp: Number($('#ehp').value), ca: Number($('#eca').value), des: Number($('#edes').value), qty };
       run(e.submitter, async () => {
         await send('add', b);
         if (m.f === 'novo') store.set('meus', [...(store.get('meus') || []).filter(x => norm(x.n) !== norm(b.name)), { n: b.name, pv: b.hp, ca: b.ca, des: b.des }]);
@@ -334,13 +448,17 @@ function enemySheet(m) {
   });
 }
 function setupEnemySheet(id) {
-  const e = state.enemies.find(x => x.id === id); if (!e) return;
-  openSheet(`<div><header class="top"><h2>${esc(e.name)}</h2><button class="quiet" id="x">Fechar</button></header><p>Iniciativa ${e.init}, PV ${e.max}, CA ${e.ca}</p>
-    <div class="two"><button id="re">Rolar de novo</button><button class="bad" id="rm">Remover</button></div></div>`, () => {
-    $('#x').onclick = () => sheet.close();
+  const find = () => state.enemies.find(x => x.id === id);
+  const e = find(); if (!e) return;
+  let shownImg;
+  const draw = () => { const x = find(); if (!x) return sheet.close(); if (shownImg !== x.img) { shownImg = x.img; $('#art').innerHTML = art(x); $('#pics').innerHTML = pictureField(x); bindPicture(find); } };
+  openSheet(`<div><header class="top"><h2>${esc(e.name)}</h2><button class="quiet" id="x">Fechar</button></header>
+    <div class="who"><div id="art"></div><p>Iniciativa ${e.init}<br>PV ${e.max}<br>CA ${e.ca}</p></div><div id="pics"></div>
+    <div class="two"><button id="re">Rolar de novo</button><button class="bad" id="rm">Remover</button></div>${sheetBox(e.mid)}</div>`, () => {
+    draw(); loadSheets(); $('#x').onclick = () => sheet.close();
     $('#re').onclick = ev => run(ev.currentTarget, async () => { await send('reroll', { id }); sheet.close(); });
     $('#rm').onclick = ev => run(ev.currentTarget, async () => { await send('removeEnemy', { id }); sheet.close(); });
-  });
+  }, draw);
 }
 
 // ---------- início ----------

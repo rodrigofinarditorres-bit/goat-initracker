@@ -1,5 +1,9 @@
 // Regras do jogo, sem rede: tudo aqui recebe a sala e a altera.
 import { randomInt, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { calcular, TIPOS, MODOS } from './public/dano.js';
+
+const BESTIARY = new Map(JSON.parse(readFileSync(new URL('./public/monstros.json', import.meta.url), 'utf8')).map(m => [m.en, m]));
 
 export const SAVES = ['for', 'des', 'con', 'int', 'sab', 'car'];
 const ALERT_BONUS = 5; // talento Alerta
@@ -117,8 +121,9 @@ const dm = {
     const qty = int(b.qty, 1, 20, 'Quantidade');
     if (room.enemies.length + qty > MAX_ENEMIES) throw new GameError(`O limite é de ${MAX_ENEMIES} inimigos.`);
     const dex = modOf(des);
+    const mid = typeof b.mid === 'string' && BESTIARY.has(b.mid) ? b.mid : null;
     for (let i = 0; i < qty; i++)
-      room.enemies.push({ id: randomUUID().slice(0, 8), type, hp, max: hp, ca, dex, init: randomInt(1, 21) + dex });
+      room.enemies.push({ id: randomUUID().slice(0, 8), type, mid, hp, max: hp, ca, dex, init: randomInt(1, 21) + dex });
   },
   removeEnemy(room, b) {
     if (room.phase !== 'setup') throw new GameError('No combate, reduza o PV a zero.');
@@ -152,7 +157,15 @@ const dm = {
   hp(room, b) {
     const e = room.enemies.find(x => x.id === b.id);
     if (room.phase !== 'combat' || !e) throw new GameError('Esse inimigo não está em combate.');
-    const delta = int(b.delta, -9999, 9999, 'Valor');
+    let delta = int(b.delta, -9999, 9999, 'Valor');
+    if (delta < 0) {
+      const tipo = b.tipo ?? null, modo = b.modo ?? 'auto';
+      if (tipo !== null && !TIPOS.some(t => t[0] === tipo)) throw new GameError('Tipo de dano desconhecido.');
+      if (!MODOS.includes(modo)) throw new GameError('Cálculo de dano desconhecido.');
+      const origem = b.origem && typeof b.origem === 'object' ? b.origem : {};
+      delta = -calcular(BESTIARY.get(e.mid), -delta, tipo, origem, modo).total;
+    }
+    if (!delta) return;
     room.undo = clone(Object.fromEntries(SNAP.map(k => [k, room[k]])));
     e.hp = Math.max(0, Math.min(e.max, e.hp + delta));
     if (room.enemies.every(x => x.hp === 0)) finish(room, true);
@@ -206,13 +219,14 @@ export function identify(room, token) {
 }
 
 // O que cada um enxerga. PV, CA e resistências só saem do servidor para o mestre.
-export function view(room, who, online = new Set()) {
+export function view(room, who, online = new Set(), pictures = new Map()) {
   const isDm = who.role === 'dm';
   const names = enemyNames(room);
   const showOrder = room.phase === 'combat' || room.phase === 'over';
   const v = { code: room.code, role: who.role, phase: room.phase, round: room.round, turn: room.turn, seq: room.seq, victory: room.victory };
   const enemy = e => ({ id: e.id, kind: 'enemy', name: names[e.id], init: e.init, dead: e.hp === 0,
-    ...(isDm && { hp: e.hp, max: e.max, ca: e.ca, dex: e.dex }) });
+    icon: BESTIARY.get(e.mid)?.ic ?? 'beast-eye', img: pictures.get(e.type)?.v ?? null,
+    ...(isDm && { type: e.type, mid: e.mid ?? null, hp: e.hp, max: e.max, ca: e.ca, dex: e.dex }) });
   const player = p => ({ id: p.id, kind: 'player', name: p.name, init: p.init, online: online.has(p.id),
     ...(isDm && { dex: p.dex, saves: p.saves, alert: !!p.alert }) });
   v.players = room.players.map(player);

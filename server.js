@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRoom, join, act, identify, view, GameError } from './game.js';
@@ -13,6 +13,8 @@ const ROOM_TTL = 24 * 3600e3;
 const MAX_ROOMS = 2000;
 
 const rooms = new Map();
+const pictures = new Map(); // código -> Map(tipo do inimigo -> { v, buf }); só em memória, o mestre reenvia
+const MAX_PICTURE = 400e3, MAX_PICTURES = 80e6;
 const streams = new Map(); // código -> Set({ res, token })
 
 try {
@@ -45,20 +47,30 @@ function broadcast(room) {
   for (const s of set) { const w = identify(room, s.token); if (w?.player) online.add(w.player.id); }
   for (const s of set) {
     const who = identify(room, s.token);
-    if (who) s.res.write(`data: ${JSON.stringify(view(room, who, online))}\n\n`);
+    if (who) s.res.write(`data: ${JSON.stringify(view(room, who, online, pictures.get(room.code)))}\n\n`);
     else { s.res.write('event: removed\ndata: {}\n\n'); s.res.end(); }
   }
 }
+function prunePictures(room) {
+  const pics = pictures.get(room.code);
+  if (!pics) return;
+  for (const t of pics.keys()) if (!room.enemies.some(e => e.type === t)) pics.delete(t);
+  if (!pics.size) pictures.delete(room.code);
+}
 function changed(room) { room.touched = Date.now(); save(); broadcast(room); }
 
-async function readBody(req) {
+async function readRaw(req, max) {
   let size = 0; const parts = [];
   for await (const c of req) {
-    if ((size += c.length) > 8192) throw new GameError('Pedido grande demais.', 413);
+    if ((size += c.length) > max) throw new GameError('Pedido grande demais.', 413);
     parts.push(c);
   }
+  return Buffer.concat(parts);
+}
+async function readBody(req) {
+  const raw = await readRaw(req, 8192);
   let b;
-  try { b = JSON.parse(Buffer.concat(parts).toString() || '{}'); } catch { throw new GameError('Pedido inválido.'); }
+  try { b = JSON.parse(raw.toString() || '{}'); } catch { throw new GameError('Pedido inválido.'); }
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new GameError('Pedido inválido.');
   return b;
 }
@@ -68,6 +80,33 @@ const json = (res, status, o) => {
   res.end(JSON.stringify(o));
 };
 
+// Imagem que o mestre anexa a um tipo de inimigo; só quem está na sala consegue abrir.
+async function picture(req, res, url, room) {
+  if (req.method === 'GET') {
+    if (!identify(room, url.searchParams.get('token'))) throw new GameError('Você não está mais nesta sala.', 403);
+    const pic = [...(pictures.get(room.code)?.values() ?? [])].find(p => p.v === url.searchParams.get('v'));
+    if (!pic) throw new GameError('Imagem não encontrada.', 404);
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' });
+    return res.end(pic.buf);
+  }
+  if (req.method !== 'POST') throw new GameError('Método não permitido.', 405);
+  if (identify(room, req.headers['x-token'])?.role !== 'dm') throw new GameError('Só o mestre pode fazer isso.', 403);
+  const buf = await readRaw(req, MAX_PICTURE);
+  const type = url.searchParams.get('tipo');
+  if (!room.enemies.some(e => e.type === type)) throw new GameError('Esse inimigo não está no combate.');
+  if (!buf.length) pictures.get(room.code)?.delete(type);
+  else {
+    if (buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff) throw new GameError('Formato de imagem não aceito.');
+    let total = buf.length;
+    for (const pics of pictures.values()) for (const p of pics.values()) total += p.buf.length;
+    if (total > MAX_PICTURES) throw new GameError('O servidor está sem espaço para imagens. Tente mais tarde.', 503);
+    if (!pictures.has(room.code)) pictures.set(room.code, new Map());
+    pictures.get(room.code).set(type, { v: randomUUID(), buf });
+  }
+  room.touched = Date.now(); broadcast(room);
+  json(res, 200, { ok: true });
+}
+
 async function api(req, res, url) {
   if (url.pathname === '/api/ping') return json(res, 200, { ok: true });
   if (url.pathname === '/api/salas' && req.method === 'POST') {
@@ -76,7 +115,7 @@ async function api(req, res, url) {
     rooms.set(room.code, room); save();
     return json(res, 201, { code: room.code, token: room.dmToken });
   }
-  const m = url.pathname.match(/^\/api\/salas\/(\d{4})\/(entrar|acao|eventos)$/);
+  const m = url.pathname.match(/^\/api\/salas\/(\d{4})\/(entrar|acao|eventos|imagem)$/);
   if (!m) throw new GameError('Não encontrado.', 404);
   const room = rooms.get(m[1]);
   if (!room) throw new GameError('Sala não encontrada. Confira o código.', 404);
@@ -96,6 +135,7 @@ async function api(req, res, url) {
     });
     return broadcast(room);
   }
+  if (m[2] === 'imagem') return picture(req, res, url, room);
   if (req.method !== 'POST') throw new GameError('Método não permitido.', 405);
   const body = await readBody(req);
   if (m[2] === 'entrar') {
@@ -106,12 +146,13 @@ async function api(req, res, url) {
   const who = identify(room, body.token);
   if (!who) throw new GameError('Você não está mais nesta sala.', 403);
   act(room, who, body);
+  prunePictures(room);
   changed(room);
   json(res, 200, { ok: true });
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+  '.json': 'application/json; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 
 async function file(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method)) throw new GameError('Método não permitido.', 405);
@@ -122,7 +163,7 @@ async function file(req, res, url) {
   try { data = await readFile(path.join(PUBLIC, name)); } catch { throw new GameError('Não encontrado.', 404); }
   res.writeHead(200, {
     'content-type': type,
-    'cache-control': /woff2|webp|png/.test(name) ? 'public, max-age=604800' : 'no-cache',
+    'cache-control': /woff2|webp|png/.test(name) ? 'public, max-age=604800' : /svg|fichas/.test(name) ? 'public, max-age=3600' : 'no-cache',
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
     'content-security-policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
   });
@@ -142,7 +183,7 @@ export const server = http.createServer(async (req, res) => {
 
 setInterval(() => { for (const set of streams.values()) for (const s of set) s.res.write(': vivo\n\n'); }, 20e3).unref();
 setInterval(() => {
-  for (const [c, r] of rooms) if (Date.now() - r.touched > ROOM_TTL && !streams.has(c)) { rooms.delete(c); save(); }
+  for (const [c, r] of rooms) if (Date.now() - r.touched > ROOM_TTL && !streams.has(c)) { rooms.delete(c); pictures.delete(c); save(); }
 }, 600e3).unref();
 
 server.listen(PORT, () => console.log(`GOAT no ar: http://localhost:${server.address().port}`));

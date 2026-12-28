@@ -25,6 +25,8 @@ adormece, e as salas abertas se perdem. Salas sem uso são apagadas após 24 hor
 
 - Ordem: maior iniciativa; no empate, maior Destreza; depois jogadores antes de inimigos.
 - Talento Alerta: o jogador responde se tem, e o app soma 5 à iniciativa dele.
+- Dano: escolha o tipo e o app aplica a ficha. Resistência = metade (arredonda para baixo), imunidade = zero,
+  vulnerabilidade = dobro. O campo Cálculo permite forçar outro resultado.
 - Cada monstro rola 1d20 + Destreza ao ser adicionado. O PV é a média do livro e pode ser editado.
 - PV e CA dos inimigos são enviados apenas ao aparelho do mestre.
 - O combate termina quando todos os inimigos chegam a 0 PV. O mestre pode desfazer a última mudança.
@@ -32,7 +34,8 @@ adormece, e as salas abertas se perdem. Salas sem uso são apagadas após 24 hor
 
 ## Bestiário
 
-`public/monstros.json` guarda só nome, PV, CA, Destreza e ND. Campo `f` = origem:
+`public/monstros.json` guarda os números e as resistências (`r`, `i`, `v`); `public/fichas.json`, as habilidades em
+resumos próprios em português. Campo `f` = origem:
 
 - `srd`: System Reference Document 5.1.
 - `mm`: PV e CA conferidos no Manual dos Monstros (páginas iniciais, A a D).
@@ -42,5 +45,12 @@ This work includes material taken from the System Reference Document 5.1 ("SRD 5
 Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is
 licensed under the Creative Commons Attribution 4.0 International License,
 https://creativecommons.org/licenses/by/4.0/legalcode. Nomes traduzidos para o português.
+
+## Imagens
+
+Cada inimigo usa uma ilustração de https://game-icons.net (CC BY 3.0), de Lorc, Delapouite, Skoll, sbed, Cathelineau,
+Carl Olsen, Faithtoken, Caro Asercion e DarkZaitzev, reunidas em `public/icones.svg`. O mestre pode colocar uma imagem
+própria: ela fica no aparelho dele e na memória do servidor, visível só para quem está na sala. Não inclua artes
+de livros neste repositório.
 
 Fontes Bevan e Alegreya Sans: SIL Open Font License 1.1.

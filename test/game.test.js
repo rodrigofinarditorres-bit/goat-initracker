@@ -126,3 +126,56 @@ test('talento Alerta soma 5 uma única vez, inclusive ao editar a ficha', () => 
   act(r, who, { type: 'sheet', name: 'Ana', init: 12, dex: 2, saves, alert: false });
   assert.equal(p.init, 12);
 });
+
+function lone(mid, hp = 100) {
+  const r = createRoom('0002'); const dm = { role: 'dm' };
+  join(r, { name: 'Ana', init: 10, dex: 0, saves });
+  act(r, dm, { type: 'open' });
+  act(r, dm, { type: 'add', name: 'X', mid, hp, ca: 10, des: 10, qty: 1 });
+  act(r, dm, { type: 'start' });
+  const e = r.enemies[0];
+  return (n, tipo, origem, modo) => { e.hp = hp; act(r, dm, { type: 'hp', id: e.id, delta: -n, tipo, origem, modo }); return hp - e.hp; };
+}
+
+test('dano: metade, zero, dobro e arredondamento', () => {
+  const cambion = lone('Cambion');
+  assert.equal(cambion(15, 'fo'), 7);
+  assert.equal(cambion(15, 'ra'), 15);
+  assert.equal(cambion(15), 15);
+  assert.equal(lone('Adult Red Dragon')(30, 'fo'), 0);
+  assert.equal(lone('Shadow Demon')(10, 'ra'), 20);
+  assert.equal(lone(null)(10, 'fo'), 10);
+});
+
+test('dano: arma mágica, prata, adamante e magia mudam o resultado', () => {
+  const lobisomem = lone('Werewolf');
+  assert.equal(lobisomem(10, 'ct'), 0);
+  assert.equal(lobisomem(10, 'ct', { prata: true }), 10);
+  assert.equal(lobisomem(10, 'ct', { magica: true }), 10);
+  const golem = lone('Iron Golem');
+  assert.equal(golem(10, 'co', { prata: true }), 0);
+  assert.equal(golem(10, 'co', { adamante: true }), 10);
+  const demilich = lone('Demilich');
+  assert.equal(demilich(10, 'co'), 0);
+  assert.equal(demilich(10, 'co', { magica: true }), 5);
+  const rakshasa = lone('Rakshasa');
+  assert.equal(rakshasa(10, 'pe', { magica: true }), 10);
+  assert.equal(rakshasa(10, 'pe', { magica: true, bom: true }), 20);
+  assert.equal(lone('Archmage')(10, 'fo', { magia: true }), 5);
+});
+
+test('dano: o mestre pode forçar o cálculo; tipo inválido é recusado', () => {
+  const d = lone('Adult Red Dragon');
+  assert.equal(d(30, 'fo', {}, 'normal'), 30);
+  assert.equal(d(31, 'ct', {}, 'metade'), 15);
+  assert.equal(d(30, 'ct', {}, 'dobro'), 60);
+  assert.throws(() => d(30, 'xx'), /desconhecido/);
+});
+
+test('jogador recebe a ilustração, mas não a ficha do inimigo', () => {
+  const { r, dm, ana } = setup();
+  act(r, dm, { type: 'start' });
+  const e = view(r, ana).order.find(x => x.kind === 'enemy');
+  assert.ok(e.icon);
+  for (const k of ['mid', 'type', 'hp', 'ca']) assert.ok(!(k in e));
+});
