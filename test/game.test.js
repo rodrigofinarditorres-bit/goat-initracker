@@ -114,3 +114,15 @@ test('entradas inválidas são recusadas', () => {
   assert.throws(() => join(r, { name: 'Cid', init: '', dex: 1, saves }), /Iniciativa/);
   assert.throws(() => act(r, dm, { type: 'constructor' }), /desconhecida/);
 });
+
+test('talento Alerta soma 5 uma única vez, inclusive ao editar a ficha', () => {
+  const r = createRoom('0001');
+  const p = join(r, { name: 'Ana', init: 12, dex: 2, saves, alert: true });
+  const who = identify(r, p.token);
+  assert.equal(p.init, 17);
+  assert.equal(view(r, who).me.alert, true);
+  act(r, who, { type: 'sheet', name: 'Ana', init: 12, dex: 2, saves, alert: true });
+  assert.equal(p.init, 17);
+  act(r, who, { type: 'sheet', name: 'Ana', init: 12, dex: 2, saves, alert: false });
+  assert.equal(p.init, 12);
+});

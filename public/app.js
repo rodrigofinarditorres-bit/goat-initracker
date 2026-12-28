@@ -4,6 +4,7 @@ const $ = (q, el = document) => el.querySelector(q);
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const sign = n => (n < 0 ? `−${-n}` : `+${n}`);
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const ALERT_BONUS = 5; // o servidor soma; aqui é só para mostrar
 const SAVES = [['for', 'Força'], ['des', 'Destreza'], ['con', 'Constituição'], ['int', 'Inteligência'], ['sab', 'Sabedoria'], ['car', 'Carisma']];
 
 const store = {
@@ -101,21 +102,29 @@ const mods = (id, val) => `<select id="${id}">${Array.from({ length: 23 }, (_, i
 function sheetFields(p) {
   return `<label for="f-name">Nome do personagem<input id="f-name" maxlength="40" autocomplete="off" required value="${esc(p.name ?? '')}"></label>
     <label for="f-dex">Modificador de Destreza${mods('f-dex', p.dex ?? 0)}</label>
-    <label for="f-init">Iniciativa<small>Total do d20 já somado com os bônus.</small>
-      <span class="row"><input class="grow" id="f-init" type="number" min="-10" max="60" required value="${p.init ?? ''}"><button type="button" id="roll">Rolar d20</button></span></label>
+    <fieldset><h2>Você tem o talento Alerta?</h2><div class="yesno"><label><input type="radio" name="alert" id="al-n" value="" required${p.alert === false ? ' checked' : ''}>Não</label><label><input type="radio" name="alert" id="al-y" value="1"${p.alert ? ' checked' : ''}>Sim, +${ALERT_BONUS}</label></div></fieldset>
+    <label for="f-init">Iniciativa<small>Total do d20 com seus bônus, sem contar o Alerta.</small>
+      <span class="row"><input class="grow" id="f-init" type="number" min="-10" max="60" required value="${p.init == null ? '' : p.init - (p.alert ? ALERT_BONUS : 0)}"><button type="button" id="roll">Rolar d20</button></span></label>
+    <p class="total" id="total" role="status" hidden></p>
     <fieldset><h2>Testes de resistência</h2><div class="saves">${SAVES.map(([k, n]) => `<label for="s-${k}"><small>${n}</small>${mods('s-' + k, p.saves?.[k] ?? 0)}</label>`).join('')}</div></fieldset>`;
 }
 function bindRoll() {
+  const total = () => {
+    const v = $('#f-init').value, on = $('#al-y').checked && v !== '';
+    $('#total').hidden = !on;
+    if (on) $('#total').textContent = `Com o Alerta: ${v} + ${ALERT_BONUS} = ${Number(v) + ALERT_BONUS}`;
+  };
+  $('#form').addEventListener('input', total); total();
   $('#roll').onclick = () => {
     const d = 1 + Math.floor(Math.random() * 20), dex = Number($('#f-dex').value);
-    $('#f-init').value = d + dex; toast(`d20: ${d} ${dex < 0 ? '−' : '+'} ${Math.abs(dex)} = ${d + dex}`);
+    $('#f-init').value = d + dex; total(); toast(`d20: ${d} ${dex < 0 ? '−' : '+'} ${Math.abs(dex)} = ${d + dex}`);
   };
 }
 const readFields = () => ({
-  name: $('#f-name').value, init: $('#f-init').value, dex: Number($('#f-dex').value),
+  name: $('#f-name').value, init: $('#f-init').value, dex: Number($('#f-dex').value), alert: $('#al-y').checked,
   saves: Object.fromEntries(SAVES.map(([k]) => [k, Number($('#s-' + k).value)])),
 });
-const remember = ({ name, dex, saves }) => store.set('ficha', { name, dex, saves });
+const remember = ({ name, dex, saves, alert }) => store.set('ficha', { name, dex, saves, alert });
 
 function joinForm(code = '') {
   mount('join', `<header class="top"><h1>Entrar na aventura</h1><button class="quiet" id="back">Voltar</button></header>
@@ -138,7 +147,7 @@ function render() {
 
 const hex = n => `<span class="hex">${n ?? '?'}</span>`;
 const playerCard = p => `<li><button class="card player" data-player="${p.id}">${hex(p.init)}
-  <span><b>${esc(p.name)}</b><small>${p.init === null ? 'Falta a iniciativa' : `Destreza ${sign(p.dex)}`}</small></span><small>${p.online ? 'Conectado' : 'Fora do ar'}</small></button></li>`;
+  <span><b>${esc(p.name)}</b><small>${p.init === null ? 'Falta a iniciativa' : `Destreza ${sign(p.dex)}${p.alert ? ', Alerta' : ''}`}</small></span><small>${p.online ? 'Conectado' : 'Fora do ar'}</small></button></li>`;
 
 function dmLobby() {
   mount('dm-lobby', `${top_('Sala do mestre')}
@@ -294,7 +303,7 @@ function openPlayer(ev) {
   if (!p) return;
   openSheet(`<form id="pf"><header class="top"><h2>${esc(p.name)}</h2><button type="button" class="quiet" id="x">Fechar</button></header>
     <ul class="stat">${SAVES.map(([k, n]) => `<li><b>${sign(p.saves[k])}</b><small>${n}</small></li>`).join('')}</ul>
-    <label for="pi">Iniciativa<span class="row"><input class="grow" id="pi" type="number" min="-10" max="60" required value="${p.init ?? ''}"><button>Salvar</button></span></label>
+    <label for="pi">Iniciativa${p.alert ? '<small>Valor final, já com o Alerta.</small>' : ''}<span class="row"><input class="grow" id="pi" type="number" min="-10" max="65" required value="${p.init ?? ''}"><button>Salvar</button></span></label>
     <button type="button" class="quiet bad" id="rm">Remover da sala</button></form>`, () => {
     $('#x').onclick = () => sheet.close();
     $('#pf').onsubmit = e => { e.preventDefault(); run(e.submitter, async () => { await send('setInit', { id, init: $('#pi').value }); sheet.close(); }); };

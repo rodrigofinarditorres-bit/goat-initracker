@@ -24,6 +24,7 @@ adormece, e as salas abertas se perdem. Salas sem uso são apagadas após 24 hor
 ## Regras adotadas
 
 - Ordem: maior iniciativa; no empate, maior Destreza; depois jogadores antes de inimigos.
+- Talento Alerta: o jogador responde se tem, e o app soma 5 à iniciativa dele.
 - Cada monstro rola 1d20 + Destreza ao ser adicionado. O PV é a média do livro e pode ser editado.
 - PV e CA dos inimigos são enviados apenas ao aparelho do mestre.
 - O combate termina quando todos os inimigos chegam a 0 PV. O mestre pode desfazer a última mudança.

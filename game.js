@@ -2,6 +2,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 
 export const SAVES = ['for', 'des', 'con', 'int', 'sab', 'car'];
+const ALERT_BONUS = 5; // talento Alerta
 const MAX_PLAYERS = 20;
 const MAX_ENEMIES = 60;
 
@@ -34,9 +35,12 @@ export function createRoom(code) {
 function readSheet(b) {
   const saves = {};
   for (const s of SAVES) saves[s] = int(b.saves?.[s] ?? 0, -10, 30, `Resistência de ${s.toUpperCase()}`);
+  const alert = b.alert === true;
   return {
     name: text(b.name, 'o nome do personagem'),
-    init: int(b.init, -10, 60, 'Iniciativa'),
+    alert,
+    // O jogador informa o resultado sem o talento; aqui fica o valor final.
+    init: int(b.init, -10, 60, 'Iniciativa') + (alert ? ALERT_BONUS : 0),
     dex: int(b.dex, -5, 15, 'Modificador de Destreza'),
     saves,
   };
@@ -128,7 +132,7 @@ const dm = {
   setInit(room, b) {
     const p = room.players.find(x => x.id === b.id);
     if (!p) throw new GameError('Jogador não encontrado.', 404);
-    p.init = int(b.init, -10, 60, 'Iniciativa');
+    p.init = int(b.init, -10, 60 + ALERT_BONUS, 'Iniciativa');
   },
   removePlayer(room, b) {
     const p = room.players.find(x => x.id === b.id);
@@ -210,10 +214,10 @@ export function view(room, who, online = new Set()) {
   const enemy = e => ({ id: e.id, kind: 'enemy', name: names[e.id], init: e.init, dead: e.hp === 0,
     ...(isDm && { hp: e.hp, max: e.max, ca: e.ca, dex: e.dex }) });
   const player = p => ({ id: p.id, kind: 'player', name: p.name, init: p.init, online: online.has(p.id),
-    ...(isDm && { dex: p.dex, saves: p.saves }) });
+    ...(isDm && { dex: p.dex, saves: p.saves, alert: !!p.alert }) });
   v.players = room.players.map(player);
   v.order = showOrder ? order(room).map(x => (x.kind === 'enemy' ? enemy : player)(x.ref)) : [];
   if (isDm) { v.enemies = room.enemies.map(enemy); v.canUndo = !!room.undo; }
-  else { const { id, name, init, dex, saves } = who.player; v.me = { id, name, init, dex, saves }; }
+  else { const { id, name, init, dex, saves, alert } = who.player; v.me = { id, name, init, dex, saves, alert: !!alert }; }
   return v;
 }
