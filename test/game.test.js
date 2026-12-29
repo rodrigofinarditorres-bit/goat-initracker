@@ -193,3 +193,16 @@ test('todo monstro do bestiário tem imagem e os jogadores a recebem', () => {
   assert.equal(see.find(x => x.name === 'Troll').art, 'troll');
   assert.equal(see.find(x => x.name === 'Goblin').art, null);
 });
+
+test('foto do jogador chega a todos, sem virar imagem de inimigo', () => {
+  const { r, dm, ana, beto } = setup();
+  act(r, dm, { type: 'start' });
+  const faces = new Map([[ana.player.id, { v: 'foto-1' }]]);
+  for (const who of [dm, ana, beto]) {
+    const o = view(r, who, new Set(), new Map(), faces).order;
+    assert.equal(o.find(x => x.name === 'Ana').img, 'foto-1');
+    assert.equal(o.filter(x => x.img).length, 1);
+  }
+  assert.equal(view(r, ana, new Set(), new Map(), faces).me.img, 'foto-1');
+  assert.equal(view(r, beto, new Set(), new Map(), faces).me.img, null);
+});

@@ -87,13 +87,19 @@ const album = {
   get(k) { return this.run('readonly', s => s.get(k)).catch(() => null); },
   set(k, v) { return this.run('readwrite', s => (v ? s.put(v, k) : s.delete(k))).catch(() => null); },
 };
+// type null: a foto do próprio personagem do jogador.
 async function sendPicture(type, blob) {
   let r;
-  try { r = await fetch(`/api/salas/${session.code}/imagem?tipo=${encodeURIComponent(type)}`, { method: 'POST', headers: { 'x-token': session.token, 'content-type': 'image/jpeg' }, body: blob }); }
+  try { r = await fetch(`/api/salas/${session.code}/imagem${type === null ? '' : `?tipo=${encodeURIComponent(type)}`}`, { method: 'POST', headers: { 'x-token': session.token, 'content-type': 'image/jpeg' }, body: blob }); }
   catch { throw new Error('Sem conexão com o servidor. Tente de novo.'); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Não foi possível enviar a imagem.');
 }
 async function syncPictures() {
+  if (state?.role === 'player' && !state.me.img && !sent.has(null)) {
+    sent.add(null);
+    const blob = await face.ready;
+    if (blob && session?.role === 'player') await sendPicture(null, blob).catch(() => {});
+  }
   if (state?.role !== 'dm') return;
   for (const e of [...state.enemies]) {
     if (e.img || sent.has(e.type)) continue;
@@ -102,9 +108,11 @@ async function syncPictures() {
     if (buf && session) await sendPicture(e.type, new Blob([buf], { type: 'image/jpeg' })).catch(() => {});
   }
 }
+async function openImage(file) {
+  try { return await createImageBitmap(file); } catch { throw new Error('Não consegui abrir essa imagem. Use JPG ou PNG.'); }
+}
 async function shrink(file) {
-  let bmp;
-  try { bmp = await createImageBitmap(file); } catch { throw new Error('Não consegui abrir essa imagem. Use JPG ou PNG.'); }
+  const bmp = await openImage(file);
   for (const [side, q] of [[1000, .85], [800, .75], [600, .65]]) {
     const k = Math.min(1, side / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
@@ -113,6 +121,41 @@ async function shrink(file) {
     if (blob && blob.size < 380e3) return blob;
   }
   throw new Error('Essa imagem é grande demais.');
+}
+// Foto do personagem: quadrada, guardada neste aparelho e reenviada a cada sala.
+const FACE = ['eu']; // chave em lista, para nunca coincidir com o nome de um inimigo
+const face = {
+  ready: album.get(FACE).then(buf => (buf ? new Blob([buf], { type: 'image/jpeg' }) : null)),
+  async cut(file) {
+    const bmp = await openImage(file), q = Math.min(bmp.width, bmp.height), c = document.createElement('canvas');
+    c.width = c.height = 480;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 480, 480);
+    g.drawImage(bmp, (bmp.width - q) / 2, (bmp.height - q) * .25, q, q, 0, 0, 480, 480);
+    for (const k of [.85, .7, .5]) {
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', k));
+      if (blob && blob.size < 145e3) return blob;
+    }
+    throw new Error('Essa imagem é grande demais.');
+  },
+  async set(blob) {
+    if (session?.role === 'player') { sent.add(null); await sendPicture(null, blob ?? new Blob([])); }
+    this.ready = Promise.resolve(blob); await album.set(FACE, blob ? await blob.arrayBuffer() : null);
+  },
+};
+const dieHtml = n => `<svg class="die" viewBox="-50 -54 100 108" aria-hidden="true"><use href="#d20" x="-50" y="-54" width="100" height="108"/><text y="9" text-anchor="middle">${n ?? '?'}</text></svg>`;
+const faceField = '<div class="who"><div id="face"></div><div><label class="btn" for="facepic"><span id="facelabel">Escolher foto</span><input id="facepic" type="file" accept="image/*"></label><button type="button" class="quiet" id="noface" hidden>Usar o d20</button></div></div>';
+function bindFace(init, done) {
+  const show = async () => {
+    const blob = await face.ready;
+    const src = blob && await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ok(null); r.readAsDataURL(blob); });
+    if (!$('#face')) return;
+    $('#face').innerHTML = src ? `<div class="face"><img class="art" src="${src}" alt="Sua foto"></div>` : dieHtml(init);
+    $('#facelabel').textContent = src ? 'Trocar foto' : 'Escolher foto'; $('#noface').hidden = !src;
+  };
+  const put = async blob => { await face.set(blob); await show(); done?.(); };
+  $('#facepic').onchange = ev => { const f = ev.target.files[0]; ev.target.value = ''; if (f) run(null, async () => put(await face.cut(f))); };
+  $('#noface').onclick = ev => run(ev.currentTarget, () => put(null));
+  show();
 }
 // Imagem do mestre, ou a do bestiário, ou o ícone quando o inimigo foi criado na hora.
 const art = x => (x.img
@@ -170,8 +213,12 @@ function bindMenu() {
 function home() {
   mount('home', `<img src="logo.webp" alt="GOAT" width="722" height="800">
     <button class="main role" id="dm">DM?</button><button class="main role player" id="pl">PLAYER?</button>
+    <button class="quiet sound" id="sound"></button>
     <p class="credits">Regras: SRD 5.1 (CC BY 4.0). <a href="creditos.html">Créditos das imagens</a></p>`, () => {
     app.className = 'home';
+    const label = () => { $('#sound').textContent = `Som da abertura: ${intro.sound ? 'ligado' : 'desligado'}`; };
+    label(); $('#sound').onclick = () => { intro.sound = !intro.sound; store.set('mudo', intro.sound ? null : true); if (!intro.sound) intro.hush(); label(); };
+    $('.credits a').onclick = () => { try { sessionStorage.setItem('goat.volta', '1'); } catch { /* navegação privada */ } };
     $('#dm').onclick = e => run(e.currentTarget, async () => enter({ ...await post('/api/salas'), role: 'dm' }));
     $('#pl').onclick = () => joinForm();
   });
@@ -180,6 +227,7 @@ function home() {
 const mods = (id, val) => `<select id="${id}">${Array.from({ length: 23 }, (_, i) => i - 5).map(n => `<option value="${n}"${n === val ? ' selected' : ''}>${sign(n)}</option>`).join('')}</select>`;
 function sheetFields(p) {
   return `<label for="f-name">Nome do personagem<input id="f-name" maxlength="40" autocomplete="off" required value="${esc(p.name ?? '')}"></label>
+    <fieldset class="facefield"><h2>Foto do personagem</h2><small>Opcional. Aparece para a mesa na sua vez; sem foto, fica o d20 com a iniciativa.</small>${faceField}</fieldset>
     <label for="f-dex">Modificador de Destreza${mods('f-dex', p.dex ?? 0)}</label>
     <fieldset><h2>Você tem o talento Alerta?</h2><div class="yesno"><label><input type="radio" name="alert" id="al-n" value="" required${p.alert === false ? ' checked' : ''}>Não</label><label><input type="radio" name="alert" id="al-y" value="1"${p.alert ? ' checked' : ''}>Sim, +${ALERT_BONUS}</label></div></fieldset>
     <label for="f-init">Iniciativa<small>Total do d20 com seus bônus, sem contar o Alerta.</small>
@@ -209,7 +257,7 @@ function joinForm(code = '') {
   mount('join', `<header class="top"><h1>Entrar na aventura</h1><button class="quiet" id="back">Voltar</button></header>
     <form id="form"><label for="f-code">Código do mestre<input id="f-code" class="amount" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="0000" value="${esc(code)}"></label>
     ${sheetFields(store.get('ficha') || {})}<button class="main">Entrar</button></form>`, () => {
-    $('#back').onclick = home; bindRoll();
+    $('#back').onclick = home; bindRoll(); bindFace(20);
     $('#form').onsubmit = e => {
       e.preventDefault();
       const f = readFields();
@@ -225,7 +273,9 @@ function render() {
 }
 
 const hex = n => `<span class="hex">${n ?? '?'}</span>`;
-const playerCard = p => `<li><button class="card player" data-player="${p.id}">${hex(p.init)}
+const thumb = x => (x.img || x.kind === 'enemy' ? `<span class="thumb">${art(x)}</span>` : '');
+const ph = x => (x.img || x.kind === 'enemy' ? ' ph' : '');
+const playerCard = p => `<li><button class="card player${ph(p)}" data-player="${p.id}">${hex(p.init)}${thumb(p)}
   <span><b>${esc(p.name)}</b><small>${p.init === null ? 'Falta a iniciativa' : `Destreza ${sign(p.dex)}${p.alert ? ', Alerta' : ''}`}</small></span><small>${p.online ? 'Conectado' : 'Fora do ar'}</small></button></li>`;
 
 function dmLobby() {
@@ -285,7 +335,7 @@ function playerWait() {
   const p = state.me;
   if (p.init === null || editing) {
     mount('player-form' + (p.init === null), `${top_(p.init === null ? 'Role a iniciativa' : 'Editar ficha')}<form id="form">${sheetFields(p)}<button class="main">Salvar</button></form>`, () => {
-      bindMenu(); bindRoll();
+      bindMenu(); bindRoll(); bindFace(p.init ?? 20);
       $('#form').onsubmit = e => { e.preventDefault(); const f = readFields(); run(e.submitter, async () => { editing = false; try { await send('sheet', f); remember(f); } catch (x) { editing = true; throw x; } render(); }); };
     });
     return;
@@ -296,40 +346,77 @@ function playerWait() {
   });
   $('#msg').textContent = state.phase === 'setup' ? 'O mestre está preparando o combate' : 'Tudo pronto. Aguarde o mestre';
   $('#me').textContent = p.name; $('#init').textContent = `Iniciativa ${p.init}`;
-  $('#players').innerHTML = state.players.map(x => `<li class="card player">${hex(x.init)}<b>${esc(x.name)}</b><small>${x.online ? 'Conectado' : 'Fora do ar'}</small></li>`).join('');
+  $('#players').innerHTML = state.players.map(x => `<li class="card player${ph(x)}">${hex(x.init)}${thumb(x)}<b>${esc(x.name)}</b><small>${x.online ? 'Conectado' : 'Fora do ar'}</small></li>`).join('');
 }
 
-let lastTurn = null;
+// Quem está na vez, em destaque: imagem do inimigo, foto do jogador ou o d20 com a iniciativa.
+const portrait = x => (x.kind === 'enemy' ? art(x) : x.img ? `<div class="face">${art(x)}</div>` : dieHtml(x.init));
+function following() {
+  const at = state.order.findIndex(x => x.id === state.turn), n = state.order.length;
+  for (let i = 1; i < n; i++) { const x = state.order[(at + i) % n]; if (!x.dead) return x; }
+  return null;
+}
+let shownTurn = '', shownPortrait = '', lastHp = new Map();
 function combat() {
   const dm = state.role === 'dm';
   editing = false;
-  mount('combat', `<header class="top"><h2 id="round"></h2>${dm ? '<span><button class="quiet" id="undo">Desfazer PV</button><button class="quiet" id="end">Encerrar</button></span>' : '<button class="quiet" id="menu">Sair</button>'}</header>
-    <section class="turn" aria-live="polite"><p id="whose"></p><strong id="now"></strong></section><ol class="list" id="order"></ol>
-    <div class="foot"><button class="main" id="next">Next</button></div>`, () => {
+  mount('combat', `<section class="hero" id="hero"><div id="pic-now"></div>
+      <div class="txt" aria-live="polite"><p id="whose"></p><strong id="now"></strong><p id="then"></p></div>
+      <header class="top"><h2 id="round"></h2>${dm ? '<button class="quiet" id="undo">Desfazer PV</button><button class="quiet" id="end">Encerrar</button>' : '<button class="quiet" id="menu">Sair</button>'}</header></section>
+    <ol class="list" id="order"></ol><div class="foot"><button class="main" id="next">Next</button></div>`, () => {
+    app.className = 'combat'; shownTurn = shownPortrait = ''; lastHp = new Map();
     $('#next').onclick = e => run(e.currentTarget, () => send('next', { seq: state.seq }));
-    if (!dm) { $('#order').onclick = e => { const b = e.target.closest('[data-enemy]'); if (b) lookSheet(b.dataset.enemy); }; return bindMenu(); }
+    if (!dm) { $('#order').onclick = e => { const b = e.target.closest('[data-enemy]'); if (b) lookSheet(b.dataset.enemy); else if (e.target.closest('[data-me]')) faceSheet(); }; return bindMenu(); }
     $('#undo').onclick = e => run(e.currentTarget, () => send('undo'));
     $('#end').onclick = () => confirmSheet('Encerrar o combate?', 'Use quando os inimigos fugirem ou se renderem.', 'Encerrar', () => run(null, () => send('end')));
     $('#order').onclick = e => { const b = e.target.closest('[data-enemy]'); b ? hpSheet(b.dataset.enemy) : openPlayer(e); };
   });
-  const now = state.order.find(x => x.id === state.turn), mine = !dm && state.me.id === state.turn;
+  const now = state.order.find(x => x.id === state.turn), mine = !dm && state.me.id === state.turn, then = following();
+  const turn = `${state.round} ${state.turn}`, moved = turn !== shownTurn, first = !shownTurn;
+  shownTurn = turn;
   $('#round').textContent = `Rodada ${state.round}`;
   $('#whose').textContent = mine ? 'É a sua vez' : 'Vez de';
   $('#now').textContent = now?.name ?? '';
-  if (mine && !$('.turn').classList.contains('mine')) navigator.vibrate?.(200);
-  $('.turn').classList.toggle('mine', mine);
+  $('#then').innerHTML = then ? `Depois: <b>${!dm && then.id === state.me.id ? 'você' : esc(then.name)}</b>` : '';
+  const pic = now ? portrait(now) : '';
+  if (pic !== shownPortrait) { shownPortrait = pic; $('#pic-now').innerHTML = pic; }
+  const hero = $('#hero');
+  hero.classList.toggle('mine', mine);
+  if (moved) { hero.classList.remove('in'); void hero.offsetWidth; hero.classList.add('in'); if (mine && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([90, 60, 90]); }
   if (dm) $('#undo').hidden = !state.canUndo;
   $('#next').hidden = !dm && !mine;
-  $('#order').innerHTML = state.order.map(x => {
-    const cls = `card ${x.kind}${x.id === state.turn ? ' now' : ''}${x.dead ? ' dead' : ''}`;
+  const list = $('#order'), y = list.scrollTop;
+  list.innerHTML = state.order.map(x => {
+    const me = !dm && x.id === state.me.id;
+    const cls = `card ${x.kind}${ph(x)}${x.id === state.turn ? ' now' : ''}${x.dead ? ' dead' : ''}`;
     const cur = x.id === state.turn ? ' aria-current="true"' : '';
-    if (!dm && x.kind === 'enemy') return `<li${cur}><button class="${cls}" data-enemy="${x.id}">${hex(x.init)}<b>${esc(x.name)}</b>${x.dead ? '<small>Morto</small>' : `<span class="thumb">${art(x)}</span>`}</button></li>`;
-    if (!dm) return `<li class="${cls}"${cur}>${hex(x.init)}<b>${esc(x.name)}</b><small>${x.dead ? 'Morto' : x.id === state.me.id ? 'Você' : ''}</small></li>`;
-    if (x.kind === 'player') return `<li${cur}><button class="${cls}" data-player="${x.id}">${hex(x.init)}<b>${esc(x.name)}</b><small>${x.online ? 'Resistências' : 'Fora do ar'}</small></button></li>`;
-    return `<li${cur}><button class="${cls}" data-enemy="${x.id}">${hex(x.init)}<span><b>${esc(x.name)}</b><small>CA ${x.ca}</small></span>
-      <span class="hp">${x.hp}<small> / ${x.max} PV</small><meter min="0" max="${x.max}" low="${x.max * .25}" high="${x.max * .5}" optimum="${x.max}" value="${x.hp}"></meter></span></button></li>`;
+    const start = `${hex(x.init)}${thumb(x)}`;
+    if (!dm && x.kind === 'enemy') return `<li${cur}><button class="${cls}" data-enemy="${x.id}">${start}<b>${esc(x.name)}</b><small>${x.dead ? 'Morto' : ''}</small></button></li>`;
+    if (me) return `<li${cur}><button class="${cls}" data-me>${start}<b>${esc(x.name)}</b><small class="add">${x.img ? 'Trocar foto' : 'Colocar foto'}</small></button></li>`;
+    if (!dm) return `<li class="${cls}"${cur}>${start}<b>${esc(x.name)}</b><small></small></li>`;
+    if (x.kind === 'player') return `<li${cur}><button class="${cls}" data-player="${x.id}">${start}<b>${esc(x.name)}</b><small>${x.online ? 'Resistências' : 'Fora do ar'}</small></button></li>`;
+    return `<li${cur}><button class="${cls}" data-enemy="${x.id}">${start}<span><b>${esc(x.name)}</b><small>CA ${x.ca}</small></span>
+      <span class="hp">${x.hp}<small> / ${x.max}</small><span class="bar"><i></i></span></span></button></li>`;
   }).join('');
-  if (lastTurn !== state.seq) { lastTurn = state.seq; $('#order [aria-current]')?.scrollIntoView({ block: 'center' }); }
+  if (dm) for (const x of state.order) if (x.kind === 'enemy') showHp(x, $(`[data-enemy="${x.id}"]`, list));
+  list.scrollTop = y;
+  if (moved) {
+    const c = $('[aria-current]', list), calm = first || matchMedia('(prefers-reduced-motion:reduce)').matches;
+    if (c) list.scrollTo({ top: c.offsetTop - (list.clientHeight - c.offsetHeight) / 2, behavior: calm ? 'auto' : 'smooth' });
+  }
+}
+// Barra de PV; quando o valor muda, ela desliza e o número do dano ou da cura sobe.
+function showHp(x, card) {
+  const bar = $('.bar i', card), old = lastHp.get(x.id) ?? x.hp;
+  lastHp.set(x.id, x.hp);
+  bar.className = x.hp > x.max / 2 ? '' : x.hp > x.max / 4 ? 'mid' : 'low';
+  bar.style.width = `${old / x.max * 100}%`;
+  if (old === x.hp) return;
+  void bar.offsetWidth; bar.style.width = `${x.hp / x.max * 100}%`;
+  const p = document.createElement('span'), d = x.hp - old;
+  p.className = d > 0 ? 'pop up' : 'pop'; p.textContent = `${d > 0 ? '+' : '−'}${Math.abs(d)}`; p.setAttribute('aria-hidden', 'true');
+  card.append(p); if (d < 0) card.classList.add('hit');
+  setTimeout(() => p.remove(), 1100);
 }
 
 function over() {
@@ -349,11 +436,18 @@ function openSheet(html, bind, refresh) {
   sheet.innerHTML = html; sheet.refresh = refresh; bind(); if (!sheet.open) sheet.showModal();
 }
 sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
-sheet.addEventListener('close', () => { document.body.append($('#toast')); });
+sheet.addEventListener('close', () => { document.body.append($('#toast')); if (!sheet.open) sheet.innerHTML = ''; });
 
 function confirmSheet(title, body, ok, fn) {
   openSheet(`<div><h2>${title}</h2><p>${body}</p><div class="two"><button id="no">Cancelar</button><button class="main" id="yes">${ok}</button></div></div>`, () => {
     $('#no').onclick = () => sheet.close(); $('#yes').onclick = () => { sheet.close(); fn(); };
+  });
+}
+
+function faceSheet() {
+  openSheet(`<div><header class="top"><h2>Foto do personagem</h2><button class="quiet" id="x">Fechar</button></header>
+    <p>Aparece para a mesa na sua vez. Sem foto, fica o d20 com a iniciativa.</p>${faceField}</div>`, () => {
+    $('#x').onclick = () => sheet.close(); bindFace(state.me.init, () => sheet.close());
   });
 }
 
@@ -463,6 +557,61 @@ function setupEnemySheet(id) {
   }, draw);
 }
 
+// ---------- abertura ----------
+// Corre sozinha ao abrir o app. O navegador pode barrar o som sem toque: nesse caso o
+// primeiro toque liga o som no ponto certo, e o segundo pula.
+const intro = {
+  box: $('#splash'), sound: !store.get('mudo'), t0: 0, turn: 0, timers: [],
+  async play() {
+    let back = false;
+    try { back = !!sessionStorage.getItem('goat.volta'); sessionStorage.removeItem('goat.volta'); } catch { /* navegação privada */ }
+    if (back || matchMedia('(prefers-reduced-motion:reduce)').matches) return this.box.remove();
+    app.classList.add('wait');
+    if (this.sound) this.file = fetch('abertura.mp3').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    const wait = ms => new Promise(ok => setTimeout(ok, ms));
+    await Promise.race([Promise.all([$('img', this.box).decode(), document.fonts.load('19px Bevan')]).catch(() => {}), wait(2000)]);
+    this.box.classList.add('play'); this.t0 = performance.now();
+    this.box.onclick = () => (this.sound && this.ctx && this.ctx.state !== 'running' ? this.ring() : this.end());
+    this.timers = [setTimeout(() => this.reveal(), 2550), setTimeout(() => this.end(true), 3500)];
+    this.ring();
+  },
+  // O logo vai até o lugar dele na tela inicial; em outra tela, só desaparece.
+  reveal() {
+    const mark = $('.mark', this.box), img = $('.home>img', document);
+    this.box.classList.add('out');
+    if (!img) return this.box.classList.add('fade');
+    const r = img.getBoundingClientRect();
+    mark.style.transform = `translate(${r.left + r.width / 2 - innerWidth / 2}px,${r.top + r.height / 2 - this.box.clientHeight / 2}px)`;
+    app.classList.add('enter');
+  },
+  end(done) {
+    this.timers.forEach(clearTimeout); this.box.remove(); app.classList.remove('wait');
+    if (!done) { app.classList.remove('enter'); this.hush(); }
+  },
+  async ring() {
+    const me = ++this.turn;
+    if (!this.sound || !this.file) return;
+    try {
+      this.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+      const go = this.ctx.resume(), raw = await this.file;
+      if (!raw) return;
+      this.buf ??= await this.ctx.decodeAudioData(raw.slice(0));
+      if (this.ctx.state !== 'running') await go;
+      if (me !== this.turn || !this.sound || !this.box.isConnected) return;
+      const src = this.src = this.ctx.createBufferSource(); this.vol = this.ctx.createGain();
+      src.buffer = this.buf; src.connect(this.vol).connect(this.ctx.destination);
+      src.onended = () => this.ctx.close().catch(() => {});
+      src.start(0, (performance.now() - this.t0) / 1000);
+    } catch { /* sem som */ }
+  },
+  hush() {
+    this.turn++;
+    if (!this.src) return;
+    try { this.vol.gain.setTargetAtTime(0, this.ctx.currentTime, .05); this.src.stop(this.ctx.currentTime + .3); } catch { /* já parou */ }
+    this.src = null;
+  },
+};
+
 // ---------- início ----------
 fetch('monstros.json').then(r => r.json()).then(d => { bestiary = d; }).catch(() => toast('O bestiário não carregou. Recarregue a página.'));
 const invited = new URLSearchParams(location.search).get('sala');
@@ -470,4 +619,4 @@ if (invited) history.replaceState(null, '', '/');
 if (/^\d{4}$/.test(invited || '') && session?.code !== invited) { session = null; joinForm(invited); }
 else if (session) connect();
 else home();
-setTimeout(() => { const s = $('#splash'); s.classList.add('gone'); setTimeout(() => s.remove(), 1000); }, 1000);
+intro.play();

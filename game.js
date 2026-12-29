@@ -219,7 +219,7 @@ export function identify(room, token) {
 }
 
 // O que cada um enxerga. PV, CA e resistências só saem do servidor para o mestre.
-export function view(room, who, online = new Set(), pictures = new Map()) {
+export function view(room, who, online = new Set(), pictures = new Map(), faces = new Map()) {
   const isDm = who.role === 'dm';
   const names = enemyNames(room);
   const showOrder = room.phase === 'combat' || room.phase === 'over';
@@ -227,11 +227,11 @@ export function view(room, who, online = new Set(), pictures = new Map()) {
   const enemy = e => ({ id: e.id, kind: 'enemy', name: names[e.id], init: e.init, dead: e.hp === 0,
     icon: BESTIARY.get(e.mid)?.ic ?? 'beast-eye', art: BESTIARY.get(e.mid)?.im ?? null, img: pictures.get(e.type)?.v ?? null,
     ...(isDm && { type: e.type, mid: e.mid ?? null, hp: e.hp, max: e.max, ca: e.ca, dex: e.dex }) });
-  const player = p => ({ id: p.id, kind: 'player', name: p.name, init: p.init, online: online.has(p.id),
+  const player = p => ({ id: p.id, kind: 'player', name: p.name, init: p.init, online: online.has(p.id), img: faces.get(p.id)?.v ?? null,
     ...(isDm && { dex: p.dex, saves: p.saves, alert: !!p.alert }) });
   v.players = room.players.map(player);
   v.order = showOrder ? order(room).map(x => (x.kind === 'enemy' ? enemy : player)(x.ref)) : [];
   if (isDm) { v.enemies = room.enemies.map(enemy); v.canUndo = !!room.undo; }
-  else { const { id, name, init, dex, saves, alert } = who.player; v.me = { id, name, init, dex, saves, alert: !!alert }; }
+  else { const { id, name, init, dex, saves, alert } = who.player; v.me = { id, name, init, dex, saves, alert: !!alert, img: faces.get(id)?.v ?? null }; }
   return v;
 }

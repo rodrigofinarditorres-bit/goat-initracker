@@ -59,4 +59,9 @@ Carl Olsen, Faithtoken, Caro Asercion e DarkZaitzev, reunidas em `public/icones.
 própria: ela fica no aparelho dele e na memória do servidor, visível só para quem está na sala. Não inclua artes
 de livros neste repositório.
 
+O jogador pode colocar uma foto do personagem, guardada do mesmo jeito: no aparelho dele e na memória do servidor.
+
+O som da abertura (`public/abertura.mp3`) foi sintetizado para este app. A animação fica no fim de `public/style.css`
+e usa os mesmos tempos do som. Muitos navegadores só tocam som depois de um toque na tela.
+
 Fontes Bevan e Alegreya Sans: SIL Open Font License 1.1.
