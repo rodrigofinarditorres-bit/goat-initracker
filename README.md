@@ -51,7 +51,7 @@ https://creativecommons.org/licenses/by/4.0/legalcode. Nomes traduzidos para o p
 Cada monstro do bestiário aponta (campo `im`) para uma imagem de `public/arte/`. Autoria, licença e link do original
 de cada uma estão em `public/creditos.html`; mantenha essa página ao redistribuir.
 
-- Arte do GOAT (arquivos terminados em `-2`): geradas com inteligência artificial para este app.
+- Arte do GOAT (arquivos terminados em `-2` ou `-3`): geradas com inteligência artificial para este app.
 - Battle for Wesnoth: GPL v2+ ou CC BY-SA 4.0. Fundo, tamanho e, nos dragões, cor alterados; mesma licença.
 
 Inimigos criados pelo mestre usam uma ilustração de https://game-icons.net (CC BY 3.0), de Lorc, Delapouite, Skoll, sbed, Cathelineau,

@@ -396,7 +396,7 @@
 {"n": "Tigre Dentes-de-Sabre", "en": "Saber-Toothed Tiger", "pv": 52, "ca": 12, "des": 14, "nd": "2", "f": "srd", "ic": "tiger-head", "im": "tigre-dentes-de-sabre-2"},
 {"n": "Tirano da Morte", "en": "Death Tyrant", "pv": 187, "ca": 19, "des": 14, "nd": "14", "f": "conferir", "i": ["ve"], "ic": "evil-eyes", "im": "tirano-da-morte-2"},
 {"n": "Tiranossauro Rex", "en": "Tyrannosaurus Rex", "pv": 136, "ca": 13, "des": 10, "nd": "8", "f": "srd", "ic": "dinosaur-rex", "im": "tiranossauro-rex-2"},
-{"n": "Tribulo Brutal", "en": "Umber Hulk", "pv": 93, "ca": 18, "des": 13, "nd": "5", "f": "conferir", "ic": "scarab-beetle", "im": "tribulo-brutal-2"},
+{"n": "Tribulo Brutal", "en": "Umber Hulk", "pv": 93, "ca": 18, "des": 13, "nd": "5", "f": "conferir", "ic": "scarab-beetle", "im": "tribulo-brutal-3"},
 {"n": "Tricerátopo", "en": "Triceratops", "pv": 95, "ca": 13, "des": 9, "nd": "5", "f": "srd", "ic": "triceratops-head", "im": "triceratopo-2"},
 {"n": "Tridrone", "en": "Tridrone", "pv": 16, "ca": 15, "des": 13, "nd": "1/2", "f": "conferir", "ic": "metal-golem-head", "im": "tridrone-2"},
 {"n": "Troglodita", "en": "Troglodyte", "pv": 13, "ca": 11, "des": 10, "nd": "1/4", "f": "conferir", "ic": "lizardman", "im": "povo-lagarto"},
