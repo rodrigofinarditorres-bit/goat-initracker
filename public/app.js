@@ -184,7 +184,7 @@ function sheetHtml(mid) {
   if (!m) return '<p class="dim">Inimigo criado por você, sem ficha.</p>';
   if (!f) return '<p class="dim">Carregando a ficha…</p>';
   const facts = [['Deslocamento', f.d], ['Testes de resistência', f.t?.join(', ')], ['Perícias', f.p?.join(', ')], ['Resistente a', damageList(m.r)], ['Imune a', damageList(m.i)], ['Vulnerável a', damageList(m.v)], ['Não pode ficar', f.c], ['Sentidos', f.s?.join(', ')]].filter(x => x[1]);
-  return `${m.f === 'conferir' ? '<p class="warn">Ficha preenchida de memória. Confira no Manual dos Monstros.</p>' : ''}
+  return `${m.f === 'conferir' ? '<p class="warn">Parte desta ficha ainda não foi confirmada. Confira no Manual dos Monstros.</p>' : ''}
     ${f.a ? `<ul class="attrs">${f.a.map((v, i) => `<li><small>${['FOR', 'DES', 'CON', 'INT', 'SAB', 'CAR'][i]}</small><b>${v}</b><small>${sign(Math.floor((v - 10) / 2))}</small></li>`).join('')}</ul>` : ''}
     <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
     ${[['h', 'Habilidades'], ['x', 'Ações'], ['re', 'Reações'], ['l', 'Ações lendárias']].filter(([k]) => f[k]).map(([k, t]) => `<h3>${t}</h3>${f[k].map(([n, d]) => `<p><b>${esc(n)}.</b> ${esc(d)}</p>`).join('')}`).join('')}`;
@@ -521,7 +521,7 @@ function openPlayer(ev) {
   });
 }
 
-const SOURCES = { srd: 'Dados do SRD 5.1.', mm: 'Dados do Manual dos Monstros.', conferir: 'Confira estes números no Manual dos Monstros.', meu: 'Criado por você.', novo: 'Fica salvo neste aparelho para os próximos combates.' };
+const SOURCES = { srd: 'Dados do SRD 5.1.', mm: 'Dados do Manual dos Monstros.', comp: 'Dados conferidos em uma transcrição pública do Manual dos Monstros.', conferir: 'Parte da ficha ainda não foi confirmada. Confira no Manual dos Monstros.', meu: 'Criado por você.', novo: 'Fica salvo neste aparelho para os próximos combates.' };
 function enemySheet(m) {
   let qty = 1;
   openSheet(`<form id="ef"><header class="top"><h2>${m.f === 'novo' ? 'Criar inimigo' : esc(m.n)}</h2><button type="button" class="quiet" id="x">Fechar</button></header>

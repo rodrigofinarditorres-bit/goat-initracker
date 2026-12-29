@@ -39,7 +39,8 @@ resumos próprios em português. Campo `f` = origem:
 
 - `srd`: System Reference Document 5.1.
 - `mm`: PV e CA conferidos no Manual dos Monstros (páginas iniciais, A a D).
-- `conferir`: preenchido sem acesso à página do livro; o app avisa o mestre para conferir.
+- `comp`: números e habilidades conferidos em uma transcrição pública do Manual dos Monstros, não no livro.
+- `conferir`: parte da ficha ainda sem confirmação (cinco modrons, Slaad Girino e Zumbi Observador); o app avisa o mestre.
 
 This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") by Wizards of the
 Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is
